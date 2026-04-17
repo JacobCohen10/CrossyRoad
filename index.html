@@ -400,6 +400,27 @@ canvas.width  = CANVAS_W;
 canvas.height = CANVAS_H;
 
 // ============================================================
+// ASPHALT TEXTURE PATTERN (built once, reused every frame)
+// ============================================================
+let _asphaltPattern = null;
+function _buildAsphaltPattern() {
+  const oc = document.createElement('canvas');
+  oc.width = oc.height = 64;
+  const ox = oc.getContext('2d');
+  ox.fillStyle = '#484848';
+  ox.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 220; i++) {
+    const gx = (i * 73 + 17) % 64;
+    const gy = (i * 41 + 31) % 64;
+    const v  = 50 + (i % 7) * 6;
+    ox.fillStyle = `rgb(${v},${v},${v})`;
+    ox.fillRect(gx, gy, 1, 1);
+  }
+  _asphaltPattern = ctx.createPattern(oc, 'repeat');
+}
+_buildAsphaltPattern();
+
+// ============================================================
 // INPUT
 // ============================================================
 const KEY_MAP = {
@@ -617,8 +638,20 @@ function _renderTiles() {
     if (sy > CANVAS_H + TILE || sy + TILE < -TILE) continue;
 
     if (rd.type === 'SAFE') {
-      ctx.fillStyle = r % 2 === 0 ? C.SAFE_A : C.SAFE_B;
+      const baseColor = r % 2 === 0 ? C.SAFE_A : C.SAFE_B;
+      const gGrass = ctx.createLinearGradient(0, sy, 0, sy + TILE);
+      gGrass.addColorStop(0,   '#1e4d2b');
+      gGrass.addColorStop(0.3, baseColor);
+      gGrass.addColorStop(1,   '#2a5e35');
+      ctx.fillStyle = gGrass;
       ctx.fillRect(0, sy, CANVAS_W, TILE);
+      // Hash-positioned grass blades
+      ctx.fillStyle = 'rgba(80,160,80,0.22)';
+      for (let i = 0; i < 16; i++) {
+        const bx = (r * 7919 + i * 131) % CANVAS_W;
+        const bh = 5 + (r * 13 + i * 7) % 5;
+        ctx.fillRect(bx, sy + TILE - bh - 2, 1, bh);
+      }
     }
     else if (rd.type === 'ROAD') {
       _drawRoad(rd, sy);
@@ -627,26 +660,27 @@ function _renderTiles() {
       _drawWater(rd, sy);
     }
 
-    // Faint row separator
-    ctx.fillStyle = 'rgba(0,0,0,0.12)';
-    ctx.fillRect(0, sy, CANVAS_W, 1);
+    // Row contact shadow
+    ctx.fillStyle = rd.type === 'SAFE' ? 'rgba(0,0,0,0.18)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, sy, CANVAS_W, rd.type === 'SAFE' ? 4 : 1);
   }
 }
 
 function _drawRoad(rd, sy) {
-  // Asphalt base
-  ctx.fillStyle = C.ROAD;
+  // Asphalt texture
+  ctx.fillStyle = _asphaltPattern;
   ctx.fillRect(0, sy, CANVAS_W, TILE);
 
-  // Subtle shoulder lines
-  ctx.fillStyle = C.ROAD_MID;
-  ctx.fillRect(0, sy + 2, CANVAS_W, 3);
-  ctx.fillRect(0, sy + TILE - 5, CANVAS_W, 3);
+  // White edge lines
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(0, sy + 5,          CANVAS_W, 2);
+  ctx.fillRect(0, sy + TILE - 7,   CANVAS_W, 2);
 
-  // Dashed centre stripe (yellow)
+  // Double yellow centre stripes
   ctx.fillStyle = C.ROAD_LINE;
   for (let x = 0; x < CANVAS_W; x += 36) {
-    ctx.fillRect(x, sy + TILE / 2 - 2, 18, 4);
+    ctx.fillRect(x, sy + TILE / 2 - 5, 20, 3);
+    ctx.fillRect(x, sy + TILE / 2 + 2, 20, 3);
   }
 
   // Cars
@@ -658,36 +692,97 @@ function _drawRoad(rd, sy) {
 function _drawCar(car, sy, dir) {
   const h  = TILE * 0.68;
   const cy = sy + (TILE - h) / 2;
+  const wR = h * 0.22;  // wheel radius
 
-  // Body with subtle rounded corners
-  ctx.fillStyle = C.CAR_BODY;
+  // Body gradient (top highlight → base red → dark underside)
+  const gBody = ctx.createLinearGradient(car.x, cy, car.x, cy + h);
+  gBody.addColorStop(0,    '#ff5252');
+  gBody.addColorStop(0.35, '#e53935');
+  gBody.addColorStop(1,    '#b71c1c');
+  ctx.fillStyle = gBody;
   _roundRect(car.x, cy, car.width, h, 4);
   ctx.fill();
 
-  // Cab (roof section) — slightly darker, narrower
-  ctx.fillStyle = C.CAR_WIN;
+  // Window — sky-reflection gradient
   const wp = h * 0.22;
-  _roundRect(car.x + car.width * 0.18, cy + wp, car.width * 0.64, h - wp * 2, 3);
+  const winY = cy + wp;
+  const winH = h - wp * 2;
+  const gWin = ctx.createLinearGradient(0, winY, 0, winY + winH);
+  gWin.addColorStop(0, 'rgba(120,180,255,0.55)');
+  gWin.addColorStop(1, 'rgba(40,80,140,0.40)');
+  ctx.fillStyle = gWin;
+  _roundRect(car.x + car.width * 0.18, winY, car.width * 0.64, winH, 3);
   ctx.fill();
 
   // Headlights on leading edge
-  ctx.fillStyle = C.CAR_LIGHT;
   const lx = dir > 0 ? car.x + car.width - 6 : car.x;
+  ctx.fillStyle = C.CAR_LIGHT;
   ctx.fillRect(lx, cy + h * 0.16, 6, h * 0.26);
   ctx.fillRect(lx, cy + h * 0.58, 6, h * 0.22);
+
+  // Headlight glow
+  ctx.save();
+  ctx.shadowColor  = '#fff9c4';
+  ctx.shadowBlur   = 18;
+  ctx.fillStyle    = '#fffde7';
+  ctx.fillRect(lx, cy + h * 0.16, 6, h * 0.26);
+  ctx.fillRect(lx, cy + h * 0.58, 6, h * 0.22);
+  ctx.restore();
+
+  // Taillights on trailing edge
+  const tx = dir > 0 ? car.x : car.x + car.width - 5;
+  ctx.save();
+  ctx.shadowColor = '#ff1744';
+  ctx.shadowBlur  = 8;
+  ctx.fillStyle   = '#ff1744';
+  ctx.fillRect(tx, cy + h * 0.16, 5, h * 0.22);
+  ctx.fillRect(tx, cy + h * 0.62, 5, h * 0.20);
+  ctx.restore();
+
+  // Wheels (2 axles × 2 sides, shown as circles below body)
+  const wheelY = cy + h - wR * 0.4;
+  const axles  = [car.x + car.width * 0.20, car.x + car.width * 0.75];
+  for (const ax of axles) {
+    ctx.beginPath();
+    ctx.arc(ax, wheelY, wR, 0, Math.PI * 2);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ax, wheelY, wR * 0.50, 0, Math.PI * 2);
+    ctx.fillStyle = '#555';
+    ctx.fill();
+  }
 }
 
 function _drawWater(rd, sy) {
-  ctx.fillStyle = rd.idx % 2 === 0 ? C.WATER_A : C.WATER_B;
+  // Depth gradient: dark at top (deep), lighter at surface
+  const gWater = ctx.createLinearGradient(0, sy, 0, sy + TILE);
+  gWater.addColorStop(0,   '#0d3d7a');
+  gWater.addColorStop(0.4, '#1153a0');
+  gWater.addColorStop(1,   '#1e6bbf');
+  ctx.fillStyle = gWater;
   ctx.fillRect(0, sy, CANVAS_W, TILE);
 
-  // Animated ripple lines: scroll in the same direction as the logs.
-  // gs.waveTime advances each frame, giving a live flowing effect.
-  const wOff = ((gs.waveTime * 35 * rd.dir) % 55 + 55) % 55;
-  ctx.fillStyle = 'rgba(255,255,255,0.07)';
-  for (let x = -55 + wOff; x < CANVAS_W + 55; x += 55) {
-    ctx.fillRect(x,      sy + TILE * 0.35, 26, 2);
-    ctx.fillRect(x + 20, sy + TILE * 0.62, 18, 2);
+  // Specular highlights — short bright dashes scrolling with log direction
+  const speed = 40;
+  const wOff  = ((gs.waveTime * speed * rd.dir) % CANVAS_W + CANVAS_W) % CANVAS_W;
+  const seed  = rd.idx * 1337;
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for (let i = 0; i < 9; i++) {
+    const staticX = (seed + i * 79) % CANVAS_W;
+    const w = 8 + (seed + i * 13) % 13;
+    const fy = sy + TILE * (0.25 + ((seed + i * 37) % 50) / 100);
+    const dx = (staticX + wOff) % CANVAS_W;
+    ctx.fillRect(dx, fy, w, 1);
+  }
+  // Secondary dimmer pass
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  for (let i = 0; i < 6; i++) {
+    const staticX = (seed + i * 113 + 40) % CANVAS_W;
+    const w = 14 + (seed + i * 19) % 18;
+    const fy = sy + TILE * (0.55 + ((seed + i * 53) % 30) / 100);
+    const dx = (staticX + wOff * 0.7) % CANVAS_W;
+    ctx.fillRect(dx, fy, w, 2);
   }
 
   // Logs
@@ -697,24 +792,49 @@ function _drawWater(rd, sy) {
 }
 
 function _drawLog(log, sy) {
-  const pad = 5;
-  // Log body
-  ctx.fillStyle = C.LOG_BODY;
-  ctx.fillRect(log.x + pad, sy + pad, log.width - pad * 2, TILE - pad * 2);
+  const pad  = 5;
+  const lx   = log.x + pad;
+  const ly   = sy + pad;
+  const lw   = log.width - pad * 2;
+  const lh   = TILE - pad * 2;
 
-  // Bark segment dividers
-  ctx.fillStyle = C.LOG_BARK;
+  // Body gradient: lit top → base brown → dark underside
+  const gLog = ctx.createLinearGradient(0, ly, 0, ly + lh);
+  gLog.addColorStop(0,   '#a1887f');
+  gLog.addColorStop(0.4, '#8d6e63');
+  gLog.addColorStop(1,   '#6d4c41');
+  ctx.fillStyle = gLog;
+  ctx.fillRect(lx, ly, lw, lh);
+
+  // Top highlight ridge (simulates cylindrical top-catch-light)
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(lx, ly + 3, lw, 2);
+
+  // Bark grain — horizontal lines at irregular Y positions per segment
   const segs = Math.max(1, Math.floor(log.width / 35));
-  const segW = (log.width - pad * 2) / segs;
-  for (let i = 1; i < segs; i++) {
-    const lx = log.x + pad + i * segW;
-    ctx.fillRect(lx - 1, sy + pad, 2, TILE - pad * 2);
+  const segW = lw / segs;
+  for (let s = 0; s < segs; s++) {
+    const sx2 = lx + s * segW;
+    const sw2 = segW;
+    const seed = log.width * 7 + s * 13;
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    for (let g = 0; g < 7; g++) {
+      const gy = ly + 4 + ((seed + g * 11) % (lh - 8));
+      ctx.fillRect(sx2, gy, sw2, 1);
+    }
   }
 
-  // End caps
-  ctx.fillStyle = C.LOG_BARK;
-  ctx.fillRect(log.x + pad, sy + pad, 4, TILE - pad * 2);
-  ctx.fillRect(log.x + log.width - pad - 4, sy + pad, 4, TILE - pad * 2);
+  // Segment dividers
+  ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+  ctx.lineWidth   = 1.5;
+  for (let i = 1; i < segs; i++) {
+    const dvx = lx + i * segW;
+    ctx.beginPath();
+    ctx.moveTo(dvx, ly);
+    ctx.lineTo(dvx, ly + lh);
+    ctx.stroke();
+  }
+
 }
 
 function _renderPlayer() {
@@ -741,21 +861,62 @@ function _renderPlayer() {
   );
   ctx.fill();
 
-  // --- Player body (rounded square with canvas shadow for depth) ---
+  // --- Player body (radial gradient with canvas shadow for depth) ---
   ctx.save();
   ctx.shadowColor    = 'rgba(0,0,0,0.45)';
   ctx.shadowBlur     = 10;
   ctx.shadowOffsetY  = 4;
-  ctx.fillStyle = p.alive ? C.PLAYER : '#f85149';
+  if (p.alive) {
+    const gPlayer = ctx.createRadialGradient(
+      drawX + sz * 0.35, drawY + sz * 0.30, 0,
+      drawX + sz * 0.50, drawY + sz * 0.50, sz * 0.72
+    );
+    gPlayer.addColorStop(0,   '#fff176');
+    gPlayer.addColorStop(0.5, '#FFEB3B');
+    gPlayer.addColorStop(1,   '#f9a825');
+    ctx.fillStyle = gPlayer;
+  } else {
+    ctx.fillStyle = '#f85149';
+  }
   _roundRect(drawX, drawY, sz, sz, sz * 0.22);
   ctx.fill();
   ctx.restore();
 
-  // --- Eyes (no shadow) ---
+  // --- Belly highlight ---
   if (p.alive) {
-    ctx.fillStyle = C.PLAYER_EYE;
-    ctx.fillRect(drawX + sz * 0.20, drawY + sz * 0.22, sz * 0.14, sz * 0.17);
-    ctx.fillRect(drawX + sz * 0.63, drawY + sz * 0.22, sz * 0.14, sz * 0.17);
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(drawX + sz * 0.50, drawY + sz * 0.62, sz * 0.26, sz * 0.13, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // --- Eye bumps (frog-style, protruding above body top) ---
+  if (p.alive) {
+    const eyeR  = sz * 0.14;
+    const eyeY  = drawY + sz * 0.06;
+    const eyeXs = [drawX + sz * 0.26, drawX + sz * 0.74];
+    for (const ex of eyeXs) {
+      // Eye bump body
+      const gEye = ctx.createRadialGradient(ex - eyeR * 0.3, eyeY - eyeR * 0.3, 0, ex, eyeY, eyeR);
+      gEye.addColorStop(0, '#7cfc00');
+      gEye.addColorStop(1, '#228b22');
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, eyeR, 0, Math.PI * 2);
+      ctx.fillStyle = gEye;
+      ctx.fill();
+      // Pupil
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, eyeR * 0.45, 0, Math.PI * 2);
+      ctx.fillStyle = C.PLAYER_EYE;
+      ctx.fill();
+      // Highlight dot
+      ctx.beginPath();
+      ctx.arc(ex - eyeR * 0.2, eyeY - eyeR * 0.2, eyeR * 0.18, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.70)';
+      ctx.fill();
+    }
   }
 }
 
