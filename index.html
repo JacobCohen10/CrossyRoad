@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CrossyRoad 1v1</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d1117;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      font-family: 'Courier New', monospace;
+      color: #eee;
+    }
+    #game-container {
+      position: relative;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      border: 2px solid #30363d;
+    }
+    /* UI overlays sit on top of the canvas */
+    .overlay {
+      display: none;
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(10, 12, 18, 0.92);
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      padding: 28px;
+      text-align: center;
+    }
+    .overlay.active { display: flex; }
+    h1  { font-size: 2.2rem; color: #FFEB3B; letter-spacing: 2px; }
+    h2  { font-size: 1.6rem; color: #FFEB3B; }
+    .subtitle { color: #6e7681; font-size: 0.88rem; }
+    label { color: #8b949e; font-size: 0.82rem; align-self: flex-start; margin-bottom: -8px; }
+    input[type="text"], textarea {
+      background: #161b22;
+      border: 1px solid #30363d;
+      color: #eee;
+      padding: 9px 13px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      border-radius: 5px;
+      width: 100%;
+      max-width: 420px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus, textarea:focus { border-color: #58a6ff; }
+    textarea { height: 64px; resize: none; cursor: pointer; }
+    .field-group { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 420px; }
+    .btn-row { display: flex; gap: 10px; }
+    button {
+      background: #FFEB3B;
+      color: #0d1117;
+      border: none;
+      padding: 10px 26px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 5px;
+      letter-spacing: 1px;
+      transition: background 0.15s, transform 0.08s;
+    }
+    button:hover  { background: #fff176; }
+    button:active { transform: scale(0.97); }
+    button.sec {
+      background: #21262d;
+      color: #c9d1d9;
+      border: 1px solid #30363d;
+    }
+    button.sec:hover { background: #30363d; }
+    .score-big { font-size: 2.8rem; color: #FFEB3B; font-weight: bold; line-height: 1; }
+    .time-sub  { color: #6e7681; font-size: 0.9rem; margin-top: -6px; }
+    .results-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      width: 100%;
+      max-width: 420px;
+    }
+    .result-box {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .result-box h3  { color: #6e7681; font-size: 0.78rem; letter-spacing: 1px; margin-bottom: 6px; }
+    .result-box .rs { font-size: 1.9rem; color: #FFEB3B; line-height: 1.1; }
+    .result-box .rt { font-size: 0.78rem; color: #6e7681; margin-top: 3px; }
+    .banner {
+      font-size: 1.7rem;
+      font-weight: bold;
+      padding: 8px 24px;
+      border-radius: 6px;
+      letter-spacing: 2px;
+    }
+    .win  { background: #0d3b23; color: #3fb950; border: 1px solid #238636; }
+    .lose { background: #3b0d0d; color: #f85149; border: 1px solid #6e1919; }
+    .tie  { background: #1e1e0d; color: #e3b341; border: 1px solid #9e6a03; }
+    .errmsg { color: #f85149; font-size: 0.82rem; min-height: 1.1em; }
+    .code-hint { color: #6e7681; font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="canvas"></canvas>
+
+  <!-- ── MENU ── -->
+  <div class="overlay active" id="screen-menu">
+    <h1>CROSSY ROAD</h1>
+    <p style="color:#58a6ff;font-size:0.9rem;letter-spacing:1px;">1 v 1  A S Y N C</p>
+    <p class="subtitle" style="max-width:380px">
+      Both players play the same procedurally generated map.<br>
+      Share your challenge code — best score wins.
+    </p>
+
+    <div class="field-group">
+      <label for="menu-seed">Seed (leave blank for random)</label>
+      <input type="text" id="menu-seed" placeholder="e.g. 42069" maxlength="10">
+    </div>
+    <div class="field-group">
+      <label for="menu-challenge">Opponent challenge code (optional)</label>
+      <textarea id="menu-challenge" placeholder="Paste code here — we'll use their seed so you play the same map"></textarea>
+    </div>
+    <div class="errmsg" id="menu-err"></div>
+    <button id="btn-play">PLAY</button>
+    <p class="subtitle">Arrow keys or WASD to move &nbsp;·&nbsp; reach as far as possible</p>
+  </div>
+
+  <!-- ── DEAD ── -->
+  <div class="overlay" id="screen-dead">
+    <h2>YOU DIED</h2>
+    <div class="score-big" id="dead-score">0 rows</div>
+    <div class="time-sub"  id="dead-time"></div>
+    <div class="field-group">
+      <label>Your challenge code — send to your opponent:</label>
+      <textarea id="dead-code" readonly></textarea>
+      <span class="code-hint">Click to copy</span>
+    </div>
+    <div class="btn-row">
+      <button id="btn-retry">PLAY AGAIN</button>
+      <button id="btn-back" class="sec">MAIN MENU</button>
+    </div>
+  </div>
+
+  <!-- ── RESULTS ── -->
+  <div class="overlay" id="screen-results">
+    <h2>RESULTS</h2>
+    <div class="banner" id="res-banner">—</div>
+    <div class="results-grid">
+      <div class="result-box">
+        <h3>YOU</h3>
+        <div class="rs" id="res-my-score">—</div>
+        <div class="rt" id="res-my-time">—</div>
+      </div>
+      <div class="result-box">
+        <h3>OPPONENT</h3>
+        <div class="rs" id="res-op-score">—</div>
+        <div class="rt" id="res-op-time">—</div>
+      </div>
+    </div>
+    <p class="subtitle" id="res-seed-note"></p>
+    <div class="btn-row">
+      <button id="btn-rematch">REMATCH</button>
+      <button id="btn-res-menu" class="sec">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ============================================================
+// CONFIG
+// ============================================================
+const TILE   = 64;          // pixels per grid cell
+const COLS   = 11;          // tiles across
+const CANVAS_W = TILE * COLS;   // 704 px
+const CANVAS_H = 640;           // ~10 visible rows
+const PLAYER_Y_RATIO = 0.65;    // player rendered this far from top
+const PLAYER_FOCUS_Y = CANVAS_H * PLAYER_Y_RATIO;
+const CAM_LERP = 7;             // camera smoothing (higher = snappier)
+const HITBOX_HALF = TILE * 0.36; // half-width of collision box
+
+// Colour palette
+const C = {
+  SAFE_A:       '#2d6a3e',
+  SAFE_B:       '#255733',
+  ROAD:         '#484848',
+  ROAD_MID:     '#5a5a5a',
+  ROAD_LINE:    '#b0a030',
+  WATER_A:      '#1153a0',
+  WATER_B:      '#1464bb',
+  CAR_BODY:     '#e53935',
+  CAR_WIN:      '#b71c1c',
+  CAR_LIGHT:    '#fff176',
+  LOG_BODY:     '#8d6e63',
+  LOG_BARK:     '#6d4c41',
+  PLAYER:       '#FFEB3B',
+  PLAYER_EYE:   '#1a1a2e',
+  SKY:          '#0d1117',
+  HUD_BG:       'rgba(0,0,0,0.55)',
+  HUD_TXT:      '#f0f0f0',
+};
+
+// ============================================================
+// SEEDED PRNG  (mulberry32 algorithm)
+// ============================================================
+// Given an integer seed, returns a deterministic sequence of
+// floats in [0, 1).  Same seed → same map every time.
+function createPRNG(seed) {
+  let s = (seed >>> 0) || 1;   // ensure non-zero 32-bit uint
+  return function next() {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = t + Math.imul(t ^ (t >>> 7), 61 | t) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Integer in [lo, hi] inclusive
+function rInt(rng, lo, hi) {
+  return Math.floor(rng() * (hi - lo + 1)) + lo;
+}
+
+// ============================================================
+// MAP GENERATOR
+// ============================================================
+// Rows are generated sequentially from row 0 upward using a
+// single PRNG.  The same seed always produces the same row
+// sequence — row 0 is start, row N = N steps forward = score.
+//
+// Row types:
+//   SAFE  – grass, no hazard
+//   ROAD  – horizontal cars (collision = death)
+//   WATER – horizontal logs (must ride a log or die)
+//
+// Difficulty scales every 10 rows: faster cars/logs, more gaps.
+
+let mapRows            = [];   // cached row objects indexed by row #
+let mapPRNG            = null;
+let _lastType          = 'SAFE';
+let _consecutiveUnsafe = 0;
+
+function resetMap(seed) {
+  mapRows            = [];
+  mapPRNG            = createPRNG(seed);
+  _lastType          = 'SAFE';
+  _consecutiveUnsafe = 0;
+  ensureRows(35);
+}
+
+function ensureRows(upTo) {
+  while (mapRows.length <= upTo + 15) _genNextRow();
+}
+
+function _genNextRow() {
+  const idx  = mapRows.length;
+  const tier = Math.floor(idx / 10);  // difficulty tier
+
+  // First 3 rows are always safe starting ground
+  if (idx < 3) { mapRows.push(_makeSafe(idx)); return; }
+
+  let type;
+  const roll = mapPRNG();
+
+  if (_consecutiveUnsafe >= 3) {
+    // Forced safe — prevents unbeatable stretches
+    type = 'SAFE';
+  } else if (_lastType === 'WATER' && _consecutiveUnsafe >= 1) {
+    // Never back-to-back water groups
+    type = roll < 0.45 ? 'ROAD' : 'SAFE';
+  } else {
+    // Probability shifts with difficulty tier
+    const pSafe  = Math.max(0.15, 0.60 - tier * 0.09);
+    const pWater = Math.min(0.38, tier * 0.07);
+    if      (roll < pSafe)           type = 'SAFE';
+    else if (roll < pSafe + pWater)  type = 'WATER';
+    else                             type = 'ROAD';
+  }
+
+  _consecutiveUnsafe = (type === 'SAFE') ? 0 : _consecutiveUnsafe + 1;
+  _lastType = type;
+
+  if      (type === 'SAFE')  mapRows.push(_makeSafe(idx));
+  else if (type === 'ROAD')  mapRows.push(_makeRoad(idx, tier));
+  else                       mapRows.push(_makeWater(idx, tier));
+}
+
+function _makeSafe(idx) {
+  return { type: 'SAFE', idx };
+}
+
+// Road row: N cars moving left or right at a seeded speed
+function _makeRoad(idx, tier) {
+  const dir    = mapPRNG() < 0.5 ? 1 : -1;
+  // Speed in px/s, scaling with tier
+  const speed  = (75 + tier * 28) * (0.65 + mapPRNG() * 0.85);
+  const nCars  = rInt(mapPRNG, 2, Math.min(4, 2 + Math.floor(tier * 0.6)));
+  const gap    = CANVAS_W / nCars;
+  const cars   = [];
+  for (let i = 0; i < nCars; i++) {
+    const x = i * gap + mapPRNG() * gap * 0.45;
+    const w = TILE * (1.1 + mapPRNG() * 0.9);  // 1.1–2.0 tiles
+    cars.push({ x, width: w });
+  }
+  return { type: 'ROAD', idx, dir, speed, cars };
+}
+
+// Water row: N logs moving left or right at a seeded speed
+function _makeWater(idx, tier) {
+  const dir   = mapPRNG() < 0.5 ? 1 : -1;
+  const speed = (55 + tier * 18) * (0.55 + mapPRNG() * 0.75);
+  const nLogs = rInt(mapPRNG, 2, 3);
+  const gap   = CANVAS_W / nLogs;
+  const logs  = [];
+  for (let i = 0; i < nLogs; i++) {
+    const x = i * gap + mapPRNG() * gap * 0.3;
+    const w = TILE * (2.0 + mapPRNG() * 2.0);  // 2–4 tiles
+    logs.push({ x, width: w });
+  }
+  return { type: 'WATER', idx, dir, speed, logs };
+}
+
+// ============================================================
+// PLAYER
+// ============================================================
+const MOVE_DUR = 0.12;  // seconds for one hop animation
+const ARC_H    = TILE * 0.35;  // peak height of forward/backward hop arc
+
+function mkPlayer() {
+  const startX = Math.floor(COLS / 2) * TILE + TILE / 2;
+  return {
+    // Logical (grid) position — used for all gameplay/collision logic
+    gridX:   startX,
+    gridRow: 0,
+    maxRow:  0,
+    alive:   true,
+
+    // Visual position — animated toward gridX/gridRow each frame
+    visX:    startX,
+    visRow:  0,
+
+    // Hop animation state
+    moving:  false,   // mid-move?
+    moveT:   0,       // progress 0 → 1
+    fromX:   startX,  // visual start of current move
+    fromRow: 0,
+    toX:     startX,  // visual target of current move
+    toRow:   0,
+    hopDir:  0,       // +1 = forward, -1 = backward, 0 = sideways
+    hopArc:  0,       // current Y lift in pixels (negative = upward)
+  };
+}
+
+// Advance the hop animation each frame.
+// Visual position eases toward the logical grid position.
+function updatePlayer(dt) {
+  const p = gs.player;
+  if (!p || !p.moving) return;
+
+  p.moveT += dt / MOVE_DUR;
+  const done = p.moveT >= 1;
+  if (done) p.moveT = 1;
+
+  // Ease-out quad: fast start, smooth deceleration
+  const t = 1 - Math.pow(1 - p.moveT, 2);
+
+  p.visRow = p.fromRow + (p.toRow - p.fromRow) * t;
+  p.visX   = p.fromX   + (p.toX   - p.fromX)   * t;
+
+  // Hop arc: sine wave peaking at mid-move
+  const arcScale = p.hopDir !== 0 ? ARC_H : ARC_H * 0.35;
+  p.hopArc = -Math.sin(Math.PI * p.moveT) * arcScale;
+
+  if (done) {
+    p.moving  = false;
+    p.hopArc  = 0;
+    p.visX    = p.gridX;
+    p.visRow  = p.gridRow;
+  }
+}
+
+// ============================================================
+// CANVAS
+// ============================================================
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+canvas.width  = CANVAS_W;
+canvas.height = CANVAS_H;
+
+// ============================================================
+// INPUT
+// ============================================================
+const KEY_MAP = {
+  ArrowUp:'up', w:'up', W:'up',
+  ArrowDown:'down', s:'down', S:'down',
+  ArrowLeft:'left', a:'left', A:'left',
+  ArrowRight:'right', d:'right', D:'right',
+};
+const heldKeys = {};
+
+document.addEventListener('keydown', e => {
+  const act = KEY_MAP[e.key];
+  if (!act) return;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+  if (!heldKeys[act]) {
+    heldKeys[act] = true;
+    if (gs.state === 'PLAYING' && gs.player && gs.player.alive) {
+      _move(act);
+    }
+  }
+});
+document.addEventListener('keyup', e => {
+  const act = KEY_MAP[e.key];
+  if (act) heldKeys[act] = false;
+});
+
+function _move(dir) {
+  const p = gs.player;
+  if (p.moving) return;  // block input while mid-hop
+
+  let newRow = p.gridRow;
+  let newX   = p.gridX;
+  let hopDir = 0;
+
+  if (dir === 'up')                    { newRow++;  hopDir =  1; }
+  if (dir === 'down' && p.gridRow > 0) { newRow--;  hopDir = -1; }
+  if (dir === 'left')                    newX -= TILE;
+  if (dir === 'right')                   newX += TILE;
+
+  // Clamp x to map edges
+  newX = Math.max(TILE / 2, Math.min((COLS - 0.5) * TILE, newX));
+
+  // On non-water rows, snap x to nearest tile centre for clean grid movement
+  const rd = mapRows[newRow];
+  if (rd && rd.type !== 'WATER') {
+    const col = Math.round((newX - TILE / 2) / TILE);
+    newX = col * TILE + TILE / 2;
+  }
+
+  // Start visual animation from current visual position
+  p.fromX   = p.visX;
+  p.fromRow = p.visRow;
+  p.toX     = newX;
+  p.toRow   = newRow;
+  p.hopDir  = hopDir;
+  p.moveT   = 0;
+  p.moving  = true;
+
+  // Update logical position immediately — collision uses this
+  p.gridX   = newX;
+  p.gridRow = newRow;
+  if (p.gridRow > p.maxRow) p.maxRow = p.gridRow;
+  ensureRows(p.gridRow + 20);
+}
+
+// ============================================================
+// OBSTACLE PHYSICS
+// ============================================================
+// Update positions for all rows near the player each frame
+function updateObstacles(dt) {
+  const lo = Math.max(0, Math.floor(gs.camRow) - 2);
+  const hi = Math.ceil(gs.camRow) + COLS + 2;
+
+  for (let r = lo; r <= hi && r < mapRows.length; r++) {
+    const row = mapRows[r];
+    if (!row) continue;
+
+    if (row.type === 'ROAD') {
+      for (const car of row.cars) {
+        car.x += row.speed * row.dir * dt;
+        // Wrap seamlessly when fully off-screen
+        if (row.dir > 0 && car.x > CANVAS_W + car.width)  car.x = -car.width;
+        if (row.dir < 0 && car.x < -car.width)             car.x = CANVAS_W;
+      }
+    }
+
+    if (row.type === 'WATER') {
+      for (const log of row.logs) {
+        log.x += row.speed * row.dir * dt;
+        if (row.dir > 0 && log.x > CANVAS_W + log.width)  log.x = -log.width;
+        if (row.dir < 0 && log.x < -log.width)             log.x = CANVAS_W;
+      }
+    }
+  }
+}
+
+// Drift player with the log they're riding on a water row.
+// Skipped during a hop so the two systems don't conflict.
+// Both gridX and visX move together — no lag on drift.
+function applyLogDrift(dt) {
+  const p  = gs.player;
+  if (p.moving) return;
+  const rd = mapRows[p.gridRow];
+  if (!rd || rd.type !== 'WATER') return;
+
+  for (const log of rd.logs) {
+    if (p.gridX >= log.x && p.gridX <= log.x + log.width) {
+      const drift = rd.speed * rd.dir * dt;
+      p.gridX += drift;
+      p.visX  += drift;
+      const lo = TILE / 2, hi = (COLS - 0.5) * TILE;
+      p.gridX = Math.max(lo, Math.min(hi, p.gridX));
+      p.visX  = Math.max(lo, Math.min(hi, p.visX));
+      return;
+    }
+  }
+}
+
+// ============================================================
+// COLLISION DETECTION
+// ============================================================
+// Uses gridX/gridRow (logical) so the result is deterministic
+// regardless of where the visual animation currently is.
+function checkCollisions() {
+  const p  = gs.player;
+  const rd = mapRows[p.gridRow];
+  if (!rd) return;
+
+  if (rd.type === 'ROAD') {
+    for (const car of rd.cars) {
+      if (p.gridX + HITBOX_HALF > car.x && p.gridX - HITBOX_HALF < car.x + car.width) {
+        _kill(); return;
+      }
+    }
+  }
+
+  // Water death is checked only when the hop has landed — gives the player
+  // time to see whether they aimed correctly before the verdict.
+  if (rd.type === 'WATER' && !p.moving) {
+    let safe = false;
+    for (const log of rd.logs) {
+      if (p.gridX + HITBOX_HALF * 0.7 > log.x && p.gridX - HITBOX_HALF * 0.7 < log.x + log.width) {
+        safe = true; break;
+      }
+    }
+    if (!safe) _kill();
+  }
+}
+
+function _kill() {
+  const p = gs.player;
+  if (!p || !p.alive) return;
+  p.alive  = false;
+  p.moving = false;   // stop any in-progress hop animation
+  p.hopArc = 0;
+  gs.endTime = performance.now();
+  gs.elapsed = (gs.endTime - gs.startTime) / 1000;
+  setTimeout(_showDead, 420);
+}
+
+// ============================================================
+// CAMERA
+// ============================================================
+function updateCamera(dt) {
+  if (!gs.player) return;
+  // Follow the visual (interpolated) row so the camera moves in sync
+  // with the player's hop rather than jumping ahead to the grid row.
+  gs.camRow += (gs.player.visRow - gs.camRow) * Math.min(1, CAM_LERP * dt);
+}
+
+// World row → top-of-tile screen Y (camera-adjusted)
+function rowScreenY(r) {
+  return PLAYER_FOCUS_Y - (r - gs.camRow) * TILE;
+}
+
+// ============================================================
+// RENDERING HELPERS
+// ============================================================
+
+// Cross-browser rounded rectangle path (arcTo version, no external libs)
+function _roundRect(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y,     x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x,     y + h, r);
+  ctx.arcTo(x,     y + h, x,     y,     r);
+  ctx.arcTo(x,     y,     x + w, y,     r);
+  ctx.closePath();
+}
+
+// ============================================================
+// RENDERING
+// ============================================================
+function render() {
+  ctx.fillStyle = C.SKY;
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  if (gs.state !== 'PLAYING' && gs.state !== 'DEAD') return;
+
+  _renderTiles();
+  _renderPlayer();
+  _renderHUD();
+}
+
+function _renderTiles() {
+  // Visible row range (generous buffer)
+  const top = Math.ceil(gs.camRow  + (CANVAS_H - PLAYER_FOCUS_Y) / TILE) + 2;
+  const bot = Math.max(0, Math.floor(gs.camRow - PLAYER_FOCUS_Y / TILE) - 2);
+
+  for (let r = bot; r <= top; r++) {
+    if (r < 0 || r >= mapRows.length) continue;
+    const rd = mapRows[r];
+    const sy = rowScreenY(r);
+    if (sy > CANVAS_H + TILE || sy + TILE < -TILE) continue;
+
+    if (rd.type === 'SAFE') {
+      ctx.fillStyle = r % 2 === 0 ? C.SAFE_A : C.SAFE_B;
+      ctx.fillRect(0, sy, CANVAS_W, TILE);
+    }
+    else if (rd.type === 'ROAD') {
+      _drawRoad(rd, sy);
+    }
+    else if (rd.type === 'WATER') {
+      _drawWater(rd, sy);
+    }
+
+    // Faint row separator
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, sy, CANVAS_W, 1);
+  }
+}
+
+function _drawRoad(rd, sy) {
+  // Asphalt base
+  ctx.fillStyle = C.ROAD;
+  ctx.fillRect(0, sy, CANVAS_W, TILE);
+
+  // Subtle shoulder lines
+  ctx.fillStyle = C.ROAD_MID;
+  ctx.fillRect(0, sy + 2, CANVAS_W, 3);
+  ctx.fillRect(0, sy + TILE - 5, CANVAS_W, 3);
+
+  // Dashed centre stripe (yellow)
+  ctx.fillStyle = C.ROAD_LINE;
+  for (let x = 0; x < CANVAS_W; x += 36) {
+    ctx.fillRect(x, sy + TILE / 2 - 2, 18, 4);
+  }
+
+  // Cars
+  for (const car of rd.cars) {
+    _drawCar(car, sy, rd.dir);
+  }
+}
+
+function _drawCar(car, sy, dir) {
+  const h  = TILE * 0.68;
+  const cy = sy + (TILE - h) / 2;
+
+  // Body with subtle rounded corners
+  ctx.fillStyle = C.CAR_BODY;
+  _roundRect(car.x, cy, car.width, h, 4);
+  ctx.fill();
+
+  // Cab (roof section) — slightly darker, narrower
+  ctx.fillStyle = C.CAR_WIN;
+  const wp = h * 0.22;
+  _roundRect(car.x + car.width * 0.18, cy + wp, car.width * 0.64, h - wp * 2, 3);
+  ctx.fill();
+
+  // Headlights on leading edge
+  ctx.fillStyle = C.CAR_LIGHT;
+  const lx = dir > 0 ? car.x + car.width - 6 : car.x;
+  ctx.fillRect(lx, cy + h * 0.16, 6, h * 0.26);
+  ctx.fillRect(lx, cy + h * 0.58, 6, h * 0.22);
+}
+
+function _drawWater(rd, sy) {
+  ctx.fillStyle = rd.idx % 2 === 0 ? C.WATER_A : C.WATER_B;
+  ctx.fillRect(0, sy, CANVAS_W, TILE);
+
+  // Animated ripple lines: scroll in the same direction as the logs.
+  // gs.waveTime advances each frame, giving a live flowing effect.
+  const wOff = ((gs.waveTime * 35 * rd.dir) % 55 + 55) % 55;
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  for (let x = -55 + wOff; x < CANVAS_W + 55; x += 55) {
+    ctx.fillRect(x,      sy + TILE * 0.35, 26, 2);
+    ctx.fillRect(x + 20, sy + TILE * 0.62, 18, 2);
+  }
+
+  // Logs
+  for (const log of rd.logs) {
+    _drawLog(log, sy);
+  }
+}
+
+function _drawLog(log, sy) {
+  const pad = 5;
+  // Log body
+  ctx.fillStyle = C.LOG_BODY;
+  ctx.fillRect(log.x + pad, sy + pad, log.width - pad * 2, TILE - pad * 2);
+
+  // Bark segment dividers
+  ctx.fillStyle = C.LOG_BARK;
+  const segs = Math.max(1, Math.floor(log.width / 35));
+  const segW = (log.width - pad * 2) / segs;
+  for (let i = 1; i < segs; i++) {
+    const lx = log.x + pad + i * segW;
+    ctx.fillRect(lx - 1, sy + pad, 2, TILE - pad * 2);
+  }
+
+  // End caps
+  ctx.fillStyle = C.LOG_BARK;
+  ctx.fillRect(log.x + pad, sy + pad, 4, TILE - pad * 2);
+  ctx.fillRect(log.x + log.width - pad - 4, sy + pad, 4, TILE - pad * 2);
+}
+
+function _renderPlayer() {
+  const p = gs.player;
+  if (!p) return;
+
+  // Use visual (interpolated) position for rendering
+  const baseY = rowScreenY(p.visRow);
+  const sz    = TILE * 0.60;
+  const drawX = p.visX - sz / 2;
+  // hopArc lifts the player during a hop; shadow stays at tile floor
+  const drawY = baseY + (TILE - sz) / 2 + p.hopArc;
+
+  // --- Drop shadow (flat on the ground, shrinks at arc peak) ---
+  const shadowScale = 1 - Math.abs(p.hopArc) / (ARC_H + 1);
+  const shadowW = sz * 0.8 * shadowScale;
+  const shadowH = sz * 0.18 * shadowScale;
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.beginPath();
+  ctx.ellipse(
+    p.visX, baseY + TILE - 4,
+    shadowW / 2, shadowH / 2,
+    0, 0, Math.PI * 2
+  );
+  ctx.fill();
+
+  // --- Player body (rounded square with canvas shadow for depth) ---
+  ctx.save();
+  ctx.shadowColor    = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur     = 10;
+  ctx.shadowOffsetY  = 4;
+  ctx.fillStyle = p.alive ? C.PLAYER : '#f85149';
+  _roundRect(drawX, drawY, sz, sz, sz * 0.22);
+  ctx.fill();
+  ctx.restore();
+
+  // --- Eyes (no shadow) ---
+  if (p.alive) {
+    ctx.fillStyle = C.PLAYER_EYE;
+    ctx.fillRect(drawX + sz * 0.20, drawY + sz * 0.22, sz * 0.14, sz * 0.17);
+    ctx.fillRect(drawX + sz * 0.63, drawY + sz * 0.22, sz * 0.14, sz * 0.17);
+  }
+}
+
+function _renderHUD() {
+  // Score uses logical maxRow — always matches the farthest tile reached
+  const score = gs.player ? gs.player.maxRow : 0;
+  const elapsed = gs.state === 'PLAYING'
+    ? ((performance.now() - gs.startTime) / 1000).toFixed(1)
+    : gs.elapsed.toFixed(1);
+
+  ctx.fillStyle = C.HUD_BG;
+  ctx.fillRect(8, 8, 160, 34);
+  ctx.fillRect(CANVAS_W - 178, 8, 170, 34);
+
+  ctx.fillStyle = C.HUD_TXT;
+  ctx.font = 'bold 15px "Courier New", monospace';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(`SCORE  ${score}`, 18, 25);
+  ctx.textAlign = 'right';
+  ctx.fillText(`SEED  ${gs.seed}   ${elapsed}s`, CANVAS_W - 16, 25);
+}
+
+// ============================================================
+// SCORING & CHALLENGE CODE
+// ============================================================
+// The challenge code is a base64-encoded JSON object containing:
+//   seed  – integer seed used for map generation
+//   score – max row reached (primary comparison metric)
+//   time  – seconds survived (tie-breaker: higher = better)
+//
+// Player A plays, copies their code, sends it to Player B.
+// Player B pastes it on the menu → plays the same seed map →
+// results screen compares both scores.
+
+function _encodeChallenge(seed, score, time) {
+  return btoa(JSON.stringify({ seed, score, time: +time.toFixed(2) }));
+}
+
+function _decodeChallenge(str) {
+  try {
+    const d = JSON.parse(atob(str.trim()));
+    if (typeof d.seed  !== 'number' ||
+        typeof d.score !== 'number' ||
+        typeof d.time  !== 'number') return null;
+    return d;
+  } catch { return null; }
+}
+
+function _fmtTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = (s % 60).toFixed(1);
+  return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+// ============================================================
+// GAME STATE
+// ============================================================
+const gs = {
+  state:    'MENU',   // MENU | PLAYING | DEAD | RESULTS
+  player:   null,
+  seed:     null,
+  opp:      null,     // decoded opponent challenge {seed,score,time}
+  camRow:   0,
+  startTime: 0,
+  endTime:   0,
+  elapsed:   0,
+  waveTime:  0,       // accumulated time used for animated water ripples
+};
+
+// ============================================================
+// UI HELPERS
+// ============================================================
+function _screen(name) {
+  document.querySelectorAll('.overlay').forEach(el => el.classList.remove('active'));
+  if (name) document.getElementById('screen-' + name).classList.add('active');
+}
+
+function _startGame(seed, opp) {
+  gs.seed      = seed;
+  gs.opp       = opp;
+  gs.camRow    = 0;
+  gs.elapsed   = 0;
+  gs.waveTime  = 0;
+  gs.startTime = performance.now();
+
+  resetMap(seed);
+  gs.player = mkPlayer();
+  gs.state  = 'PLAYING';
+
+  _screen(null);
+}
+
+function _showDead() {
+  gs.state = 'DEAD';
+  const score = gs.player.maxRow;
+
+  document.getElementById('dead-score').textContent = `${score} rows`;
+  document.getElementById('dead-time').textContent  = `survived ${_fmtTime(gs.elapsed)}`;
+  document.getElementById('dead-code').value = _encodeChallenge(gs.seed, score, gs.elapsed);
+  _screen('dead');
+
+  // Auto-advance to results if opponent code was provided and seeds match
+  if (gs.opp && gs.opp.seed === gs.seed) {
+    setTimeout(() => _showResults(score, gs.elapsed), 900);
+  }
+}
+
+function _showResults(myScore, myTime) {
+  gs.state = 'RESULTS';
+  const op = gs.opp;
+
+  document.getElementById('res-my-score').textContent = `${myScore} rows`;
+  document.getElementById('res-my-time').textContent  = _fmtTime(myTime);
+  document.getElementById('res-op-score').textContent = `${op.score} rows`;
+  document.getElementById('res-op-time').textContent  = _fmtTime(op.time);
+  document.getElementById('res-seed-note').textContent = `Seed: ${gs.seed}`;
+
+  const banner = document.getElementById('res-banner');
+  let txt, cls;
+  if      (myScore > op.score)  { txt = 'YOU WIN!';           cls = 'banner win';  }
+  else if (myScore < op.score)  { txt = 'YOU LOSE';           cls = 'banner lose'; }
+  else if (myTime  > op.time)   { txt = 'YOU WIN  (time)';    cls = 'banner win';  }
+  else if (myTime  < op.time)   { txt = 'YOU LOSE  (time)';   cls = 'banner lose'; }
+  else                          { txt = "TIE!";               cls = 'banner tie';  }
+  banner.textContent = txt;
+  banner.className   = cls;
+
+  _screen('results');
+}
+
+// ============================================================
+// BUTTON HANDLERS
+// ============================================================
+document.getElementById('btn-play').addEventListener('click', () => {
+  const rawSeed  = document.getElementById('menu-seed').value.trim();
+  const rawCode  = document.getElementById('menu-challenge').value.trim();
+  const errEl    = document.getElementById('menu-err');
+  errEl.textContent = '';
+
+  let seed, opp = null;
+
+  if (rawCode) {
+    opp = _decodeChallenge(rawCode);
+    if (!opp) { errEl.textContent = 'Invalid challenge code — check and try again'; return; }
+    seed = opp.seed;  // play the same map as the opponent
+  } else {
+    seed = rawSeed ? parseInt(rawSeed, 10) : Math.floor(10000 + Math.random() * 90000);
+    if (isNaN(seed) || seed <= 0) { errEl.textContent = 'Seed must be a positive number'; return; }
+  }
+
+  _startGame(seed, opp);
+});
+
+document.getElementById('btn-retry').addEventListener('click', () => {
+  _startGame(gs.seed, gs.opp);
+});
+
+document.getElementById('btn-back').addEventListener('click', () => {
+  gs.state = 'MENU';
+  _screen('menu');
+});
+
+document.getElementById('btn-rematch').addEventListener('click', () => {
+  _startGame(gs.seed, gs.opp);
+});
+
+document.getElementById('btn-res-menu').addEventListener('click', () => {
+  gs.state = 'MENU';
+  gs.opp   = null;
+  document.getElementById('menu-challenge').value = '';
+  document.getElementById('menu-err').textContent = '';
+  _screen('menu');
+});
+
+// Click-to-copy challenge code
+document.getElementById('dead-code').addEventListener('click', function () {
+  this.select();
+  try { document.execCommand('copy'); } catch (_) {}
+});
+
+// ============================================================
+// GAME LOOP
+// ============================================================
+let _lastT = 0;
+
+function _loop(now) {
+  const dt = Math.min((now - _lastT) / 1000, 0.1);  // cap at 100 ms
+  _lastT = now;
+
+  if (gs.state === 'PLAYING') {
+    updatePlayer(dt);      // advance hop animation first
+    updateObstacles(dt);
+    applyLogDrift(dt);
+    checkCollisions();
+    updateCamera(dt);
+    gs.waveTime += dt;     // drive animated water ripples
+  } else if (gs.state === 'DEAD') {
+    updateObstacles(dt);   // keep obstacles animated while dead overlay fades in
+    updateCamera(dt);
+    gs.waveTime += dt;
+  }
+
+  render();
+  requestAnimationFrame(_loop);
+}
+
+// ============================================================
+// INIT
+// ============================================================
+_screen('menu');
+_lastT = performance.now();
+requestAnimationFrame(_loop);
+</script>
+</body>
+</html>
